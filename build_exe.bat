@@ -45,7 +45,7 @@ if errorlevel 1 (
 echo.
 
 rem ---------- 2. 装依赖 ----------
-echo [2/5] 安装依赖 (customtkinter + pyinstaller)，走清华源 ...
+echo [2/5] 安装依赖 (customtkinter + pyinstaller)，正在使用清华源 ...
 python -m pip install --upgrade pip -q -i https://pypi.tuna.tsinghua.edu.cn/simple
 pip install -q customtkinter pyinstaller -i https://pypi.tuna.tsinghua.edu.cn/simple
 if errorlevel 1 (
@@ -138,6 +138,6 @@ echo   2. 第一次打开如果闪一下就没了，用命令行跑一下看报�
 echo        dist\mcget-cli.exe list --mirror
 echo   3. 杀软可能误报(自解压单文件exe通病)，加白名单即可
 echo.
-echo 想换图标: 把一个 icon.ico 放到本目录，重新跑这个脚本就会自动用上。
+echo 想换图标: 把一个 icon.ico 放到本目录，然后换掉原来的。重新跑这个脚本就会自动用上。
 echo.
 pause
