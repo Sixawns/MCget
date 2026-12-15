@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-mcget_gui.py —— mcget 的图形界面（CustomTkinter，浅色主题）
+mcget_gui.py —— mcget 的图形界面（CustomTkinter，高对比黑白主题）
 
 先装依赖：
     pip install customtkinter
@@ -45,6 +45,43 @@ CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".mcget_gui.json")
 MAX_LOG_LINES = 600           # 日志区最多留多少行，防止下几千个文件时卡界面
 PLACEHOLDER = "(正在获取版本列表…)"
 
+# 主题配色表；打包成 exe 后会被解到 _MEIPASS
+THEME_PATH = os.path.join(
+    getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))),
+    "mcget_hicontrast.json")
+
+# 三套外观：classic 是原来的浅色蓝主题（customtkinter 内置 blue），也是默认值；
+#   dark / light 用自带的高对比黑白主题。顺序就是选项框里的排列顺序。
+THEME_MODES = ("classic", "dark", "light")
+THEME_LABELS = {
+    "classic": "原版（浅色蓝）",
+    "dark": "纯黑（黑底白字）",
+    "light": "纯白（白底黑字）",
+}
+THEME_VALUES = tuple(THEME_LABELS[k] for k in THEME_MODES)
+THEME_BY_LABEL = {v: k for k, v in THEME_LABELS.items()}
+
+
+def _apply_global_theme(key):
+    """装载配色 + 外观模式。控件会缓存颜色，必须在界面搭建之前调用"""
+    if key == "classic":
+        ctk.set_default_color_theme("blue")
+        ctk.set_appearance_mode("light")
+    else:
+        ctk.set_default_color_theme(THEME_PATH)
+        ctk.set_appearance_mode(key)
+
+
+def _read_saved_theme():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            mode = json.load(f).get("appearance", "classic")
+        if mode in THEME_MODES:
+            return mode
+    except Exception:
+        pass
+    return "classic"
+
 
 class App(ctk.CTk):
     def __init__(self):
@@ -75,6 +112,10 @@ class App(ctk.CTk):
         mcget.set_log_hook(lambda msg: self.q.put({"type": "log", "text": msg}))
         mcget.set_progress_hook(self._on_progress_event)
 
+        # 先定主题再搭界面：控件创建时会把颜色缓存下来
+        self._theme_mode = _read_saved_theme()
+        _apply_global_theme(self._theme_mode)
+
         self._build_ui()
         self._load_config()
 
@@ -102,6 +143,7 @@ class App(ctk.CTk):
         "start": "开始下载。下过的文件会自动跳过，中途停了再点一次能接着下。",
         "stop": "停下来。已经下好的文件都留着，没下完的版本不会出现在启动器里。",
         "clean": "扫一遍有没有没下完的版本（比如中途取消留下的空文件夹），可以删掉。",
+        "theme": "切换界面配色：原版是浅色蓝，纯黑 / 纯白是高对比黑白。选完会记住。",
     }
     DEFAULT_HINT = "把鼠标停在任意选项上，这里会说明它是干什么的。"
 
@@ -228,9 +270,14 @@ class App(ctk.CTk):
         self.btn_start = ctk.CTkButton(
             f5, text="开始下载", width=120, height=34, command=self._start)
         self.btn_start.grid(row=0, column=0, padx=(0, 6))
+        # 停止键禁用时是「灰框 + 灰字」，别再糊成一团深红
         self.btn_stop = ctk.CTkButton(
             f5, text="停止", width=90, height=34, state="disabled",
-            fg_color=("#d9534f", "#8a3b3b"), hover_color=("#c9302c", "#a34a4a"),
+            fg_color="transparent", border_width=2,
+            border_color=("#9E9E9E", "#757575"),
+            text_color=("#000000", "#FFFFFF"),
+            text_color_disabled=("#9E9E9E", "#757575"),
+            hover_color=("#E0E0E0", "#1F1F1F"),
             command=self._stop)
         self.btn_stop.grid(row=0, column=1, padx=6)
         ctk.CTkButton(f5, text="打开目录", width=90, height=34,
@@ -244,6 +291,12 @@ class App(ctk.CTk):
                       fg_color="transparent", border_width=1,
                       text_color=("gray10", "gray90"),
                       command=self._clear_log).grid(row=0, column=4, padx=6)
+        # 主题选项框，靠最右排（column 5 是留白）
+        self.opt_theme = ctk.CTkOptionMenu(
+            f5, width=160, height=34, dynamic_resizing=False,
+            values=THEME_VALUES, command=self._on_theme_change)
+        self.opt_theme.set(THEME_LABELS[self._theme_mode])
+        self.opt_theme.grid(row=0, column=6, padx=(6, 0))
 
         # ---------- 7. 底部说明行 ----------
         self.lbl_hint = ctk.CTkLabel(
@@ -259,7 +312,7 @@ class App(ctk.CTk):
                      (self.opt_loader, "loader"), (self.entry_ld_mc, "ldmc"),
                      (self.entry_ld_ver, "ldver"), (self.chk_auto_vanilla, "auto_vanilla"),
                      (self.btn_start, "start"), (self.btn_stop, "stop"),
-                     (self.btn_clean, "clean")):
+                     (self.btn_clean, "clean"), (self.opt_theme, "theme")):
             self._bind_hint(w, k)
 
         self.slider.set(16)
@@ -324,6 +377,47 @@ class App(ctk.CTk):
         self._log(f"[设置] 下载源切换到 {'BMCLAPI 镜像' if self.var_mirror.get() else 'Mojang 官方'}")
         if not self.busy:
             self._refresh_versions()
+
+    def _on_theme_change(self, label):
+        """选项框选主题：换配色表要重建界面，否则已创建的控件不会重读颜色"""
+        key = THEME_BY_LABEL.get(label)
+        if key is None or key == self._theme_mode:
+            return
+        self._rebuild_ui(key)
+        self._log(f"[设置] 界面切换到{THEME_LABELS[key]}")
+
+    def _rebuild_ui(self, key):
+        """
+        换配色表不等于换界面：customtkinter 的控件在创建时把颜色缓存成了实例属性，
+        之后 set_default_color_theme 只改全局表，已存在的控件不会重读。
+        所以销毁并重建全部子控件；变量、队列、下载线程都挂在 App 上，不受影响。
+        """
+        jobs = self.var_jobs.get()
+        old_log = ""
+        try:
+            self.logbox.configure(state="normal")
+            old_log = self.logbox.get("1.0", "end-1c")
+            self.logbox.configure(state="disabled")
+        except Exception:
+            pass
+
+        for w in self.winfo_children():
+            w.destroy()
+        _apply_global_theme(key)
+        self._theme_mode = key
+        self._build_ui()
+
+        # _build_ui 里 slider.set(16) 会改掉 var_jobs，这里按原值复位
+        self.var_jobs.set(jobs)
+        self.slider.set(jobs)
+        self.lbl_jobs.configure(text=f"{jobs} 个")
+        self.opt_theme.set(THEME_LABELS[key])
+        if self.busy:
+            self._set_busy(True)
+        elif self.loading_versions:
+            self.btn_refresh.configure(state="disabled", text="获取中…")
+        for line in old_log.splitlines():
+            self._log(line)
 
     # ============================================================
     # 版本列表
@@ -659,6 +753,7 @@ class App(ctk.CTk):
                 self.var_version.set(d["version"])
         except Exception:
             pass
+        self.opt_theme.set(THEME_LABELS[self._theme_mode])
         self.slider.set(self.var_jobs.get())
         self.lbl_jobs.configure(text=f"{self.var_jobs.get()} 个")
         self._on_loader_change()
@@ -675,6 +770,7 @@ class App(ctk.CTk):
                     "version": self.var_version.get(),
                     "loader": self.opt_loader.get(),
                     "auto_vanilla": bool(self.var_auto_vanilla.get()),
+                    "appearance": self._theme_mode,
                 }, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
@@ -698,8 +794,6 @@ class App(ctk.CTk):
 
 
 def main():
-    ctk.set_appearance_mode("light")     # 浅色主题
-    ctk.set_default_color_theme("blue")
     App().mainloop()
 
 

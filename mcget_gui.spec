@@ -25,11 +25,15 @@ ctk_hidden = collect_submodules("customtkinter")
 icon_path = os.path.join(SPECPATH, "icon.ico")
 has_icon = os.path.isfile(icon_path)
 
+# 自带的高对比黑白主题 json：不收进 datas 的话 exe 找不到它，会直接崩
+theme_path = os.path.join(SPECPATH, "mcget_hicontrast.json")
+gui_datas = [(theme_path, ".")] if os.path.isfile(theme_path) else []
+
 a = Analysis(
     [os.path.join(SPECPATH, "mcget_gui.py")],
     pathex=[SPECPATH],          # 让 mcget.py 能被自动收进来
     binaries=[],
-    datas=ctk_datas,
+    datas=ctk_datas + gui_datas,
     hiddenimports=ctk_hidden,
     hookspath=[],
     hooksconfig={},
